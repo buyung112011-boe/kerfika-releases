@@ -1,0 +1,31 @@
+# Mengunduh installer dari sebuah rilis, lalu menguji pasang, jalan, dan hapus di Windows.
+name: Uji rilis
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'Tag rilis', required: true, default: 'v1.0.0' }
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - run: |
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern Kerfika-Setup.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Unduhan gagal' }
+          (Get-FileHash Kerfika-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          $dir = "$env:LOCALAPPDATA\Programs\Kerfika"
+          $p = Start-Process .\Kerfika-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Pemasangan gagal: $($p.ExitCode)" }
+          $hasil = "$env:RUNNER_TEMP\uji.json"
+          $p = Start-Process "$dir\Kerfika.exe" -ArgumentList "--uji=$hasil" -PassThru
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); throw 'Uji asap tidak selesai' }
+          Get-Content $hasil
+          if (-not (Get-Content $hasil -Raw | ConvertFrom-Json).ok) { throw 'Uji asap gagal' }
+          Start-Process "$dir\Hapus Kerfika.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\Kerfika.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\Kerfika.exe") { throw 'Penghapusan tidak bersih' }
